@@ -140,4 +140,41 @@ final class BenchTest extends TestCase
         self::assertStringNotContainsString('203.0.113.99', $json);
         self::assertCount(8, $report['checklist']);
     }
+
+    public function testHardwareValidationHarnessStunOnlyWanMarksUnrequestedUdpRelayUntested(): void
+    {
+        $loop = new \React\EventLoop\StreamSelectLoop();
+        $server = new \Valgorithms\Rigmesh\Transport\Wan\UdpTransportServer(
+            identity: \Valgorithms\Rigmesh\Security\DeviceIdentity::generate(),
+            trustStore: new \Valgorithms\Rigmesh\Security\TrustStore(),
+            handler: static fn (\Valgorithms\Rigmesh\Protocol\Framing\Frame $f): \Valgorithms\Rigmesh\Protocol\Framing\Frame => new \Valgorithms\Rigmesh\Protocol\Framing\Frame(['ok' => true]),
+            loop: $loop,
+            enableStunResponder: true,
+        );
+        $stunAddr = $server->listen('127.0.0.1:0');
+        try {
+            $harness = new HardwareValidationHarness(OsEnvironment::LinuxNative);
+            $report = $harness->run([
+                'stun' => $stunAddr,
+                'stun2' => $stunAddr,
+                'samples' => 2,
+                'loop' => $loop,
+            ]);
+        } finally {
+            $server->close();
+        }
+
+        self::assertTrue($report['wan']['public_wan_tested']);
+        $byId = [];
+        foreach ($report['checklist'] as $item) {
+            $byId[$item['id']] = $item;
+        }
+        self::assertSame('pass', $byId['stun_nat_check']['status']);
+        self::assertSame('measured', $byId['stun_nat_check']['provenance']);
+        self::assertSame('untested', $byId['udp_vs_relay']['status']);
+        self::assertSame('untested', $byId['udp_vs_relay']['provenance']);
+        self::assertSame('untested', $byId['media_fragment_burst']['status']);
+        self::assertSame('untested', $byId['media_fragment_burst']['provenance']);
+        self::assertStringNotContainsString('127.0.0.1', (string) json_encode($report));
+    }
 }

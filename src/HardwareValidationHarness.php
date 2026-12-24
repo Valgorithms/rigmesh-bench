@@ -310,18 +310,34 @@ final class HardwareValidationHarness
             [
                 'id' => 'stun_nat_check',
                 'label' => 'Public-Internet STUN & Symmetric NAT detection',
-                'status' => ($wan['public_wan_tested'] && ($wan['stun']['reachable'] ?? false)) ? 'pass' : ($wan['public_wan_tested'] ? 'fail' : 'untested'),
-                'provenance' => $wan['public_wan_tested'] ? Provenance::Measured->value : Provenance::Untested->value,
+                'status' => ($wan['public_wan_tested'] && ($wan['stun'] !== null))
+                    ? (($wan['stun']['reachable'] ?? false) ? 'pass' : 'fail')
+                    : 'untested',
+                'provenance' => ($wan['public_wan_tested'] && ($wan['stun'] !== null))
+                    ? Provenance::Measured->value
+                    : Provenance::Untested->value,
                 'notes' => $wan['public_wan_tested']
-                    ? ($wan['nat_symmetric_detected'] === null ? 'Single STUN endpoint probed.' : ($wan['nat_symmetric_detected'] ? 'Symmetric NAT detected; relay fallback required.' : 'Port-consistent NAT mapping observed.'))
+                    ? ($wan['stun'] === null
+                        ? 'No STUN server provided; pass --stun and --stun2 for NAT detection.'
+                        : ($wan['nat_symmetric_detected'] === null
+                            ? 'Single STUN endpoint probed.'
+                            : ($wan['nat_symmetric_detected']
+                                ? 'Symmetric NAT detected; relay fallback required.'
+                                : 'Port-consistent NAT mapping observed.')))
                     : 'Loopback only; pass --stun and --stun2 for public NAT detection.',
             ],
             [
                 'id' => 'udp_vs_relay',
                 'label' => 'Direct UDP vs self-hosted blind relay RTT benchmark',
-                'status' => ($wan['direct_udp']['reachable'] ?? false) || ($wan['blind_relay']['reachable'] ?? false) ? 'pass' : 'fail',
-                'provenance' => $wan['provenance'],
-                'notes' => $wan['public_wan_tested'] ? 'Live WAN probe.' : 'Loopback baseline measured (public_wan_tested=false).',
+                'status' => (($wan['direct_udp'] === null) && ($wan['blind_relay'] === null))
+                    ? 'untested'
+                    : ((($wan['direct_udp']['reachable'] ?? false) || ($wan['blind_relay']['reachable'] ?? false)) ? 'pass' : 'fail'),
+                'provenance' => (($wan['direct_udp'] === null) && ($wan['blind_relay'] === null))
+                    ? Provenance::Untested->value
+                    : $wan['provenance'],
+                'notes' => (($wan['direct_udp'] === null) && ($wan['blind_relay'] === null))
+                    ? 'Pass --udp-peer or --relay to benchmark live WAN UDP/relay RTT.'
+                    : ($wan['public_wan_tested'] ? 'Live WAN probe.' : 'Loopback baseline measured (public_wan_tested=false).'),
             ],
             [
                 'id' => 'media_fragment_burst',
