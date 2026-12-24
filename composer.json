@@ -1,0 +1,62 @@
+{
+    "name": "valgorithms/rigmesh-bench",
+    "description": "Synthetic workload benchmarks, load stressors, provenance labeling, and contributor result runner for rigmesh.",
+    "type": "library",
+    "license": "MIT",
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-protocol.git"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-hardware.git"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-security.git"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-transport.git"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-placement.git"
+        }
+    ],
+    "require": {
+        "php": "^8.6",
+        "ext-sodium": "*",
+        "react/event-loop": "^1.5",
+        "react/promise": "^3.2",
+        "valgorithms/rigmesh-hardware": "dev-master",
+        "valgorithms/rigmesh-placement": "dev-master",
+        "valgorithms/rigmesh-protocol": "dev-master",
+        "valgorithms/rigmesh-transport": "dev-master"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.0 || ^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Valgorithms\\Rigmesh\\Bench\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Valgorithms\\Rigmesh\\Bench\\Tests\\": "tests/"
+        }
+    },
+    "bin": [
+        "bin/rigmesh-bench"
+    ],
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
