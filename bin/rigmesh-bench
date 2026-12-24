@@ -11,28 +11,74 @@ foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php
 }
 
 use Valgorithms\Rigmesh\Bench\BenchmarkRunner;
+use Valgorithms\Rigmesh\Bench\HardwareValidationHarness;
 use Valgorithms\Rigmesh\Bench\WslNetemProfiles;
 use Valgorithms\Rigmesh\Protocol\Enum\OsEnvironment;
 
 $cmd = $argv[1] ?? 'sim-matrix';
 $outFile = null;
+$benchEncoders = false;
+$liveHid = false;
+$hidBin = null;
+$stun = null;
+$stun2 = null;
+$udpPeer = null;
+$relay = null;
+$samples = 8;
+
 for ($i = 2; $i < count($argv); $i++) {
-    if ($argv[$i] === '--out' && isset($argv[$i + 1])) {
+    $arg = $argv[$i];
+    if ($arg === '--out' && isset($argv[$i + 1])) {
         $outFile = $argv[++$i];
+    } elseif ($arg === '--bench-encoders') {
+        $benchEncoders = true;
+    } elseif ($arg === '--live-hid') {
+        $liveHid = true;
+    } elseif ($arg === '--hid-bin' && isset($argv[$i + 1])) {
+        $hidBin = $argv[++$i];
+    } elseif ($arg === '--stun' && isset($argv[$i + 1])) {
+        $stun = $argv[++$i];
+    } elseif ($arg === '--stun2' && isset($argv[$i + 1])) {
+        $stun2 = $argv[++$i];
+    } elseif ($arg === '--udp-peer' && isset($argv[$i + 1])) {
+        $udpPeer = $argv[++$i];
+    } elseif ($arg === '--relay' && isset($argv[$i + 1])) {
+        $relay = $argv[++$i];
+    } elseif ($arg === '--samples' && isset($argv[$i + 1])) {
+        $samples = max(1, (int) $argv[++$i]);
     }
 }
 
-$osEnv = match (PHP_OS_FAMILY) {
-    'Windows' => OsEnvironment::Windows,
-    'Darwin' => OsEnvironment::MacOs,
-    'Linux' => (is_readable('/proc/version') && stripos((string) file_get_contents('/proc/version'), 'microsoft') !== false)
-        ? OsEnvironment::Wsl2
-        : OsEnvironment::LinuxNative,
-    default => OsEnvironment::Unknown,
-};
+$osEnv = HardwareValidationHarness::detectOsEnvironment();
+
+if ($hidBin === null) {
+    $root = dirname(__DIR__);
+    foreach ([
+        $root . '/../rigmesh-peripherals/native/hid_bridge/build/Release/rigmesh_hid_bridge.exe',
+        $root . '/../rigmesh-peripherals/native/hid_bridge/build/rigmesh_hid_bridge.exe',
+        $root . '/../rigmesh-peripherals/native/hid_bridge/build/rigmesh_hid_bridge',
+    ] as $candidate) {
+        if (is_file($candidate)) {
+            $hidBin = $candidate;
+            break;
+        }
+    }
+}
 
 if ($cmd === 'wsl-netem') {
     $payload = WslNetemProfiles::commands();
+} elseif ($cmd === 'validate-hardware') {
+    $harness = new HardwareValidationHarness($osEnv);
+    $payload = $harness->run([
+        'bench_encoders' => $benchEncoders,
+        'hid_bin' => $hidBin,
+        'live_hid' => $liveHid,
+        'stun' => $stun,
+        'stun2' => $stun2,
+        'udp_peer' => $udpPeer,
+        'relay' => $relay,
+        'samples' => $samples,
+    ]);
 } else {
     $runner = new BenchmarkRunner();
     $payload = $runner->runSimulatedMatrix($osEnv);

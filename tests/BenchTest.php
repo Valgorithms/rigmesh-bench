@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Valgorithms\Rigmesh\Bench\AccuracyGate;
 use Valgorithms\Rigmesh\Bench\ArchetypeCatalog;
 use Valgorithms\Rigmesh\Bench\BenchmarkRunner;
+use Valgorithms\Rigmesh\Bench\HardwareValidationHarness;
 use Valgorithms\Rigmesh\Bench\LoadStressor;
 use Valgorithms\Rigmesh\Bench\Stats;
 use Valgorithms\Rigmesh\Bench\WslNetemProfiles;
@@ -91,5 +92,52 @@ final class BenchTest extends TestCase
         self::assertSame('simulated', $netem['wifi_6e_6ghz_strong']['provenance']);
 
         self::assertGreaterThan(0.0, LoadStressor::burnCpuMilliseconds(2.0));
+    }
+
+    public function testHardwareValidationHarnessLoopbackChecklistAndPrivacySanitization(): void
+    {
+        $harness = new HardwareValidationHarness(OsEnvironment::LinuxNative);
+        $hidCandidate = dirname(__DIR__, 2) . '/rigmesh-peripherals/native/hid_bridge/build/rigmesh_hid_bridge';
+
+        $report = $harness->run([
+            'bench_encoders' => true,
+            'ffmpeg_output_override' => " V..... hevc_nvenc\n V..... libx264\n A..... libopus\n",
+            'encoder_bench_runner' => static function (string $enc): array {
+                if ($enc === 'hevc_nvenc') {
+                    return ['passed' => true, 'elapsed_ms' => 420.5, 'effective_fps' => 142.6];
+                }
+
+                return ['passed' => false, 'elapsed_ms' => 10.0, 'effective_fps' => 0.0, 'error' => 'Simulated failure at 203.0.113.99'];
+            },
+            'hid_bin' => is_file($hidCandidate) ? $hidCandidate : null,
+            'live_hid' => false,
+            'samples' => 3,
+        ]);
+
+        self::assertSame('rigmesh.validation.report.v1', $report['schema']);
+        self::assertSame('linux-native', $report['os_env']);
+        self::assertTrue($report['encoders']['any_encoder_passed']);
+        self::assertSame('measured', $report['encoders']['benchmarks']['hevc_nvenc']['provenance']);
+        self::assertSame('untested', $report['encoders']['benchmarks']['libx264']['provenance']);
+        self::assertFalse($report['wan']['public_wan_tested']);
+        self::assertSame('measured', $report['wan']['provenance']);
+        self::assertTrue($report['wan']['stun']['reachable']);
+        self::assertTrue($report['wan']['direct_udp']['reachable']);
+        self::assertTrue($report['wan']['blind_relay']['reachable']);
+        self::assertTrue($report['wan']['media_fragment_burst']['passed']);
+        self::assertSame(3200, $report['wan']['media_fragment_burst']['reassembled_bytes']);
+
+        if (is_file($hidCandidate)) {
+            self::assertTrue($report['hid_bridge']['dry_run_passed']);
+            self::assertSame('simulated', $report['hid_bridge']['provenance']);
+        } else {
+            self::assertFalse($report['hid_bridge']['available']);
+            self::assertSame('untested', $report['hid_bridge']['provenance']);
+        }
+
+        $json = (string) json_encode($report);
+        self::assertStringNotContainsString('127.0.0.1', $json);
+        self::assertStringNotContainsString('203.0.113.99', $json);
+        self::assertCount(8, $report['checklist']);
     }
 }

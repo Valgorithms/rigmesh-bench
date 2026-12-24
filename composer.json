@@ -23,6 +23,14 @@
         {
             "type": "vcs",
             "url": "https://github.com/Valgorithms/rigmesh-placement.git"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-peripherals.git"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/Valgorithms/rigmesh-stream.git"
         }
     ],
     "require": {
@@ -31,8 +39,11 @@
         "react/event-loop": "^1.5",
         "react/promise": "^3.2",
         "valgorithms/rigmesh-hardware": "dev-master",
+        "valgorithms/rigmesh-peripherals": "dev-master",
         "valgorithms/rigmesh-placement": "dev-master",
         "valgorithms/rigmesh-protocol": "dev-master",
+        "valgorithms/rigmesh-security": "dev-master",
+        "valgorithms/rigmesh-stream": "dev-master",
         "valgorithms/rigmesh-transport": "dev-master"
     },
     "require-dev": {
