@@ -1,0 +1,51 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+use Valgorithms\Rigmesh\Bench\BenchmarkRunner;
+use Valgorithms\Rigmesh\Bench\WslNetemProfiles;
+use Valgorithms\Rigmesh\Protocol\Enum\OsEnvironment;
+
+$cmd = $argv[1] ?? 'sim-matrix';
+$outFile = null;
+for ($i = 2; $i < count($argv); $i++) {
+    if ($argv[$i] === '--out' && isset($argv[$i + 1])) {
+        $outFile = $argv[++$i];
+    }
+}
+
+$osEnv = match (PHP_OS_FAMILY) {
+    'Windows' => OsEnvironment::Windows,
+    'Darwin' => OsEnvironment::MacOs,
+    'Linux' => (is_readable('/proc/version') && stripos((string) file_get_contents('/proc/version'), 'microsoft') !== false)
+        ? OsEnvironment::Wsl2
+        : OsEnvironment::LinuxNative,
+    default => OsEnvironment::Unknown,
+};
+
+if ($cmd === 'wsl-netem') {
+    $payload = WslNetemProfiles::commands();
+} else {
+    $runner = new BenchmarkRunner();
+    $payload = $runner->runSimulatedMatrix($osEnv);
+}
+
+$json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+if ($outFile !== null) {
+    $dir = dirname($outFile);
+    if (!is_dir($dir)) {
+        mkdir($dir, 0755, true);
+    }
+    file_put_contents($outFile, $json);
+    fwrite(STDERR, "Saved sanitized report to {$outFile}\n");
+} else {
+    echo $json;
+}
