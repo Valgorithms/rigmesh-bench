@@ -177,6 +177,42 @@ final class HardwareValidationHarness
     }
 
     /**
+     * Validate the native C11 rigmesh_tun_bridge binary in --self-test mode
+     * and check whether the OS TUN driver is available without leaking paths.
+     *
+     * @param (callable(string): array{passed: bool, output?: string})|null $selfTestRunner
+     * @return array<string, mixed>
+     */
+    public function validateTunBridge(?string $binaryPath = null, ?callable $selfTestRunner = null): array
+    {
+        $osDriverAvailable = $this->detectTunDriverAvailable($binaryPath);
+
+        if ($binaryPath === null || $binaryPath === '' || !is_file($binaryPath)) {
+            return [
+                'available' => false,
+                'self_test_passed' => false,
+                'os_driver_available' => $osDriverAvailable,
+                'provenance' => Provenance::Untested->value,
+                'notes' => 'Build or download rigmesh_tun_bridge from Valgorithms/rigmesh-network releases to validate the native L3 TUN bridge.',
+            ];
+        }
+
+        $res = $selfTestRunner !== null
+            ? $selfTestRunner($binaryPath)
+            : $this->runTunBridgeSelfTest($binaryPath);
+        $passed = (bool) ($res['passed'] ?? false);
+        $output = (string) ($res['output'] ?? '');
+
+        return [
+            'available' => true,
+            'self_test_passed' => $passed,
+            'self_test_output' => PrivacySanitizer::sanitizeString($output),
+            'os_driver_available' => $osDriverAvailable,
+            'provenance' => $passed ? Provenance::Simulated->value : Provenance::Untested->value,
+        ];
+    }
+
+    /**
      * Benchmark STUN NAT port consistency, direct UDP RTT, blind relay RTT, and MTU-safe IDR burst.
      * Runs on loopback when no external endpoint is passed (labeled public_wan_tested: false).
      *
@@ -242,6 +278,8 @@ final class HardwareValidationHarness
      *   encoder_bench_runner?: callable|null,
      *   hid_bin?: string|null,
      *   live_hid?: bool,
+     *   tun_bin?: string|null,
+     *   tun_self_test_runner?: callable|null,
      *   stun?: string|null,
      *   stun2?: string|null,
      *   udp_peer?: string|null,
@@ -261,6 +299,10 @@ final class HardwareValidationHarness
         $hid = $this->validateHidBridge(
             binaryPath: $options['hid_bin'] ?? null,
             liveSendInput: (bool) ($options['live_hid'] ?? false),
+        );
+        $tun = $this->validateTunBridge(
+            binaryPath: $options['tun_bin'] ?? null,
+            selfTestRunner: $options['tun_self_test_runner'] ?? null,
         );
         $wan = $this->benchmarkWanAndRelay(
             stunServer: $options['stun'] ?? null,
@@ -348,6 +390,17 @@ final class HardwareValidationHarness
                     ? 'Synthetic IDR frame fragmented and reassembled over encrypted UDP.'
                     : 'Run without external WAN overrides for loopback IDR burst test.',
             ],
+            [
+                'id' => 'tun_bridge_self_test',
+                'label' => 'Native C11 TUN bridge --self-test (L3 VPN framing & IP header validation)',
+                'status' => $tun['self_test_passed'] ? 'pass' : ($tun['available'] ? 'fail' : 'untested'),
+                'provenance' => $tun['self_test_passed'] ? Provenance::Simulated->value : Provenance::Untested->value,
+                'notes' => $tun['available']
+                    ? ($tun['self_test_passed']
+                        ? 'Offline TUN framing self-test passed (live OS TUN creation requires Administrator/CAP_NET_ADMIN).'
+                        : 'Native TUN bridge --self-test failed.')
+                    : 'Build or download rigmesh_tun_bridge first.',
+            ],
         ];
 
         $report = [
@@ -357,6 +410,7 @@ final class HardwareValidationHarness
             'generated_at' => gmdate('Y-m-d\TH:i:s\Z'),
             'encoders' => $encoders,
             'hid_bridge' => $hid,
+            'tun_bridge' => $tun,
             'wan' => $wan,
             'checklist' => $checklist,
         ];
@@ -393,6 +447,60 @@ final class HardwareValidationHarness
                 : OsEnvironment::LinuxNative,
             default => OsEnvironment::Unknown,
         };
+    }
+
+    private function detectTunDriverAvailable(?string $binaryPath): bool
+    {
+        if ($this->osEnv === OsEnvironment::Windows) {
+            if ($binaryPath !== null && $binaryPath !== '') {
+                $besideBinary = dirname($binaryPath) . DIRECTORY_SEPARATOR . 'wintun.dll';
+                if (is_file($besideBinary)) {
+                    return true;
+                }
+            }
+            $systemRoot = getenv('SystemRoot');
+
+            return is_string($systemRoot)
+                && $systemRoot !== ''
+                && is_file(rtrim($systemRoot, "\\/") . '\\System32\\wintun.dll');
+        }
+
+        if ($this->osEnv === OsEnvironment::LinuxNative || $this->osEnv === OsEnvironment::Wsl2) {
+            return file_exists('/dev/net/tun');
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array{passed: bool, output: string}
+     */
+    private function runTunBridgeSelfTest(string $binaryPath): array
+    {
+        $pipes = [];
+        $proc = @proc_open(
+            [$binaryPath, '--self-test'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            null,
+            ['bypass_shell' => true],
+        );
+        if (!is_resource($proc)) {
+            return ['passed' => false, 'output' => 'Failed to execute native TUN bridge binary.'];
+        }
+        fclose($pipes[0]);
+        $out = trim((string) stream_get_contents($pipes[1]));
+        $err = trim((string) stream_get_contents($pipes[2]));
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        $passed = $code === 0 && str_contains($out, 'self-test OK');
+        $combined = ($out !== '' && $err !== '')
+            ? "{$out}\n{$err}"
+            : ($out !== '' ? $out : $err);
+
+        return ['passed' => $passed, 'output' => $combined];
     }
 
     /**

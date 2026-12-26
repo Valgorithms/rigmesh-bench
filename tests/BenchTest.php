@@ -138,7 +138,114 @@ final class BenchTest extends TestCase
         $json = (string) json_encode($report);
         self::assertStringNotContainsString('127.0.0.1', $json);
         self::assertStringNotContainsString('203.0.113.99', $json);
-        self::assertCount(8, $report['checklist']);
+        self::assertCount(9, $report['checklist']);
+    }
+
+    public function testValidateTunBridgeCoversMissingPassingFailingAndSanitization(): void
+    {
+        $harness = new HardwareValidationHarness(OsEnvironment::MacOs);
+
+        // 1) Missing / null binary
+        $missingDirect = $harness->validateTunBridge(null);
+        self::assertFalse($missingDirect['available']);
+        self::assertFalse($missingDirect['self_test_passed']);
+        self::assertFalse($missingDirect['os_driver_available']);
+        self::assertSame(Provenance::Untested->value, $missingDirect['provenance']);
+
+        $nonexistentDirect = $harness->validateTunBridge(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'does_not_exist_' . bin2hex(random_bytes(4)));
+        self::assertFalse($nonexistentDirect['available']);
+        self::assertFalse($nonexistentDirect['self_test_passed']);
+        self::assertSame(Provenance::Untested->value, $nonexistentDirect['provenance']);
+
+        $missingReport = $harness->run([
+            'tun_bin' => null,
+            'samples' => 1,
+        ]);
+        self::assertCount(9, $missingReport['checklist']);
+        $findChecklist = static function (array $report, string $id): array {
+            foreach ($report['checklist'] as $item) {
+                if ($item['id'] === $id) {
+                    return $item;
+                }
+            }
+            self::fail("Checklist item '{$id}' not found.");
+        };
+
+        $missingItem = $findChecklist($missingReport, 'tun_bridge_self_test');
+        self::assertFalse($missingReport['tun_bridge']['available']);
+        self::assertFalse($missingReport['tun_bridge']['self_test_passed']);
+        self::assertSame('untested', $missingItem['status']);
+        self::assertSame(Provenance::Untested->value, $missingItem['provenance']);
+
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'rigmesh_tun_test_' . bin2hex(random_bytes(6));
+        $tmpBin = $tmpDir . DIRECTORY_SEPARATOR . 'rigmesh_tun_bridge';
+        $tmpWintun = $tmpDir . DIRECTORY_SEPARATOR . 'wintun.dll';
+
+        try {
+            mkdir($tmpDir, 0755, true);
+            file_put_contents($tmpBin, 'stub');
+
+            // 2) Present temp file + passing runner with embedded IP for privacy sanitization check
+            $receivedPath = null;
+            $passReport = $harness->run([
+                'tun_bin' => $tmpBin,
+                'tun_self_test_runner' => static function (string $path) use (&$receivedPath): array {
+                    $receivedPath = $path;
+
+                    return [
+                        'passed' => true,
+                        'output' => 'rigmesh_tun_bridge self-test OK peer=203.0.113.55',
+                    ];
+                },
+                'samples' => 1,
+            ]);
+            self::assertSame($tmpBin, $receivedPath);
+            $passItem = $findChecklist($passReport, 'tun_bridge_self_test');
+            self::assertTrue($passReport['tun_bridge']['available']);
+            self::assertTrue($passReport['tun_bridge']['self_test_passed']);
+            self::assertSame(Provenance::Simulated->value, $passReport['tun_bridge']['provenance']);
+            self::assertStringContainsString('[REDACTED_IP]', $passReport['tun_bridge']['self_test_output']);
+            self::assertStringNotContainsString('203.0.113.55', (string) json_encode($passReport));
+            self::assertSame('pass', $passItem['status']);
+            self::assertSame(Provenance::Simulated->value, $passItem['provenance']);
+
+            // 3) Present temp file + failing runner
+            $failReport = $harness->run([
+                'tun_bin' => $tmpBin,
+                'tun_self_test_runner' => static fn (string $path): array => [
+                    'passed' => false,
+                    'output' => 'IPv4 header validation failed for 203.0.113.55',
+                ],
+                'samples' => 1,
+            ]);
+            $failItem = $findChecklist($failReport, 'tun_bridge_self_test');
+            self::assertTrue($failReport['tun_bridge']['available']);
+            self::assertFalse($failReport['tun_bridge']['self_test_passed']);
+            self::assertSame(Provenance::Untested->value, $failReport['tun_bridge']['provenance']);
+            self::assertStringNotContainsString('203.0.113.55', (string) json_encode($failReport));
+            self::assertSame('fail', $failItem['status']);
+            self::assertSame(Provenance::Untested->value, $failItem['provenance']);
+
+            // 4) Windows sibling wintun.dll detection without leaking paths
+            file_put_contents($tmpWintun, 'stub');
+            $winHarness = new HardwareValidationHarness(OsEnvironment::Windows);
+            $winResult = $winHarness->validateTunBridge(
+                $tmpBin,
+                static fn (string $path): array => ['passed' => true, 'output' => 'self-test OK'],
+            );
+            self::assertTrue($winResult['os_driver_available']);
+            self::assertStringNotContainsString($tmpDir, (string) json_encode($winResult));
+        } finally {
+            if (is_file($tmpWintun)) {
+                @unlink($tmpWintun);
+            }
+            if (is_file($tmpBin)) {
+                @unlink($tmpBin);
+            }
+            if (is_dir($tmpDir)) {
+                @rmdir($tmpDir);
+            }
+        }
     }
 
     public function testHardwareValidationHarnessStunOnlyWanMarksUnrequestedUdpRelayUntested(): void
