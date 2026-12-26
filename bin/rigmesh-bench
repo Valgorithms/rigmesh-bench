@@ -10,10 +10,10 @@ foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php
     }
 }
 
+use Valgorithms\Rigmesh\Bench\AsyncQueueBenchmark;
 use Valgorithms\Rigmesh\Bench\BenchmarkRunner;
 use Valgorithms\Rigmesh\Bench\HardwareValidationHarness;
 use Valgorithms\Rigmesh\Bench\WslNetemProfiles;
-use Valgorithms\Rigmesh\Protocol\Enum\OsEnvironment;
 
 $cmd = $argv[1] ?? 'sim-matrix';
 $outFile = null;
@@ -25,6 +25,9 @@ $stun2 = null;
 $udpPeer = null;
 $relay = null;
 $samples = 8;
+$steps = 32;
+$batchDepth = 16;
+$presetNames = null;
 
 for ($i = 2; $i < count($argv); $i++) {
     $arg = $argv[$i];
@@ -46,6 +49,13 @@ for ($i = 2; $i < count($argv); $i++) {
         $relay = $argv[++$i];
     } elseif ($arg === '--samples' && isset($argv[$i + 1])) {
         $samples = max(1, (int) $argv[++$i]);
+    } elseif ($arg === '--steps' && isset($argv[$i + 1])) {
+        $steps = max(1, (int) $argv[++$i]);
+    } elseif ($arg === '--batch-depth' && isset($argv[$i + 1])) {
+        $batchDepth = max(1, (int) $argv[++$i]);
+    } elseif ($arg === '--presets' && isset($argv[$i + 1])) {
+        $parsed = array_values(array_filter(array_map('trim', explode(',', $argv[++$i])), static fn (string $v): bool => $v !== ''));
+        $presetNames = $parsed !== [] ? $parsed : null;
     }
 }
 
@@ -67,6 +77,14 @@ if ($hidBin === null) {
 
 if ($cmd === 'wsl-netem') {
     $payload = WslNetemProfiles::commands();
+} elseif ($cmd === 'queue-bench') {
+    $queueBench = new AsyncQueueBenchmark();
+    $payload = $queueBench->runComparison(
+        osEnv: $osEnv,
+        steps: $steps,
+        batchDepth: $batchDepth,
+        presetNames: $presetNames,
+    );
 } elseif ($cmd === 'validate-hardware') {
     $harness = new HardwareValidationHarness($osEnv);
     $payload = $harness->run([

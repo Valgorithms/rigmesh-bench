@@ -19,7 +19,32 @@ final class BenchmarkRunner
 {
     public function __construct(
         private readonly PlacementEngine $placement = new PlacementEngine(),
+        private readonly AsyncQueueBenchmark $asyncQueueBenchmark = new AsyncQueueBenchmark(),
     ) {
+    }
+
+    /**
+     * Compare sync-heavy round-trip-per-command submission against batched async pipelined
+     * command-queue submission across SimProfile presets or an injected live runner.
+     *
+     * @param list<string>|null $presetNames
+     * @param (callable(string, SimProfile, int, int): array<string, mixed>)|null $liveBridgeRunner
+     * @return array<string, mixed>
+     */
+    public function runAsyncQueueComparison(
+        OsEnvironment $osEnv = OsEnvironment::Windows,
+        int $steps = 32,
+        int $batchDepth = 16,
+        ?array $presetNames = null,
+        ?callable $liveBridgeRunner = null,
+    ): array {
+        return $this->asyncQueueBenchmark->runComparison(
+            osEnv: $osEnv,
+            steps: $steps,
+            batchDepth: $batchDepth,
+            presetNames: $presetNames,
+            liveBridgeRunner: $liveBridgeRunner,
+        );
     }
 
     /**
